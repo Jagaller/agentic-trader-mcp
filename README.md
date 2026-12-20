@@ -6,6 +6,7 @@ The Agentic Trader: one local MCP (Model Context Protocol) server of free, read-
 
 | Version | Date | Changes |
 |---|---|---|
+| v1.1.0 | 2026-12-20 | `SOUL.md` holds only how the agent behaves; all scheduling lives outside it. The agent acts only when asked. |
 | v1.0.0 | 2026-12-20 | First release. `SOUL.md` agent instructions (sentiment-proven swing and day trading, no options, Robinhood Agentic Account only). MCP server with 29 native tools (107 including Maverick and OpenBB): whole-market screener, market mood, proof of sentiment, intraday VWAP for day trades, StockTwits, analysts, options positioning, short interest, attention, SEC filings and insider trades, news and FinBERT sentiment, sentiment history, automatic storage limits. All data stays inside the project folder. |
 
 When you change `SOUL.md` or the server, add a row and update the version in `SOUL.md`, `pyproject.toml` and `agentic_trader_mcp/__init__.py`.

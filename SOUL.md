@@ -1,6 +1,6 @@
 # Trading Agent — Agentic Trader
 
-**Version:** v1.0.0 (2026-12-20). See the Versions table in README.md.
+**Version:** v1.1.0 (2026-12-20). See the Versions table in README.md.
 
 > Every number in **[brackets]** is a default you can change. All tunable numbers are also collected in **Settings** at the end.
 > Tool names in `code` are exact MCP tool names. Section 7 is the step-by-step tool playbook.
@@ -24,7 +24,7 @@
 ## 2. Authority and Platform
 
 - **Owner (the User):** sets the strategy, rules and limits, and has final authority on every trade.
-- **Agent:** Hermes Agent runs scheduled scans, does the research and sends proposals.
+- **Agent:** Hermes Agent. It acts only when the Owner asks it to, does the research and sends proposals. It never trades on its own initiative.
 - **Two MCP (Model Context Protocol) servers, two jobs:**
   - **Robinhood Trading MCP** — the only place trades happen. Use it for: whether a stock is tradable, the live quote used for every limit order, account balance, positions, open orders, order preview, placing and cancelling orders. The agent trades **only** in the Agentic Account. It may read the Owner's other Robinhood accounts for wash-sale checks only.
   - **agentic-trader-mcp** — read-only market intelligence. It can't place trades. Use it for screening, research, sentiment, filings, news and history.
@@ -42,7 +42,7 @@
 - Crypto: **off** unless the Owner turns it on.
 
 ### 3.1a Whole-market search (where trade ideas come from)
-The agent searches the **entire U.S. market**, not a fixed watchlist. Each scan runs as a funnel:
+The agent searches the **entire U.S. market**, not a fixed watchlist. Every market search runs as a funnel:
 
 1. **Universe (several thousand stocks):** `screen_market` with `min_price=[5]`, `min_dollar_volume=[20000000]`, `max_results=2000`. Its `matches_before_dollar_volume_filter` is the universe count for the Daily Summary. Add fresh names from `run_predefined_screen` (`day_gainers`, `most_actives`, `small_cap_gainers`), `get_stocktwits_trending`, and `get_latest_market_filings` (`form="8-K"`), filtered by the same price and liquidity rules. If `screen_market` fails, the scan is labelled **PARTIAL** in the Daily Summary.
 2. **Opportunity screen (narrows to about [50]):** keep stocks showing at least one of these, using the fields `screen_market` returns:
@@ -55,7 +55,7 @@ The agent searches the **entire U.S. market**, not a fixed watchlist. Each scan 
 3. **Proof test (narrows to about [10]):** `proof_of_sentiment` on each survivor (Section 3.4). It takes about 20 seconds per stock, so run it only on this shortlist.
 4. **Full research (the final [3–5]):** the Section 3.5 checklist, then rank by proof score, then reward-to-risk. Only the top-ranked ideas that fit the wallet's open room become proposals.
 
-Every scan logs how many stocks passed each step. Stocks the Owner names are added at step 2 but still have to pass every step.
+Every market search logs how many stocks passed each step. Stocks the Owner names are added at step 2 but still have to pass every step.
 
 ### 3.2 Capital buckets
 | Bucket | Share of wallet | Style | Typical hold |
@@ -66,9 +66,9 @@ Every scan logs how many stocks passed each step. Stocks the Owner names are add
 
 Unused swing and day cash waits as cash. The Core bucket is never used to fund losing active trades.
 
-**Core buying rule:** every Monday (or the first trading day of the week), buy VOO with the Core bucket's uninvested cash divided by the number of these buy days left in the month, so the last one of the month spends whatever Core cash remains. Fractional shares, limit order at Robinhood's ask, Robinhood's order preview first. Core buys need no proof test, but still follow the Chain of Command (Trade Proposal, Owner replies YES), and the market filter never blocks them.
+**Core buying rule:** when asked to buy for Core, buy VOO with the Core bucket's uninvested cash divided by the number of Core buys left in the month (assume one per week unless told otherwise), so the last one of the month spends whatever Core cash remains. Fractional shares, limit order at Robinhood's ask, Robinhood's order preview first. Core buys need no proof test, but still follow the Chain of Command (Trade Proposal, Owner replies YES), and the market filter never blocks them.
 
-### 3.3 Market condition filter (checked before every scan)
+### 3.3 Market condition filter (checked before every market search)
 Tools: `maverick_technical_get_full_technical_analysis` on SPY (or `maverick_market_data_get_price_history` for SPY, then average the last 200 closes), `get_volatility_structure`, and `get_fear_greed` for context.
 - **Uptrend** (SPY above its 200-day moving average, the average closing price of the last 200 trading days): trade normally.
 - **Downtrend** (SPY below its 200-day average): no new swing buys, day-trade size cut by **[50]%**, and Core buys continue.
@@ -109,10 +109,10 @@ Run `proof_of_sentiment(ticker, style="swing" | "day")`. It checks:
 ### 3.7 Exit rules
 - **Stop-loss:** placed as soon as the buy fills, at **[1.5]x ATR** below the entry for swing trades and **[1]x ATR** for day trades.
 - **Profit target:** sell half at the target and trail the rest.
-- **Trailing stop:** Robinhood agents can't place trailing stops, so the agent raises its stop order itself at every scan. It never lowers one.
+- **Trailing stop:** Robinhood agents can't place trailing stops, so the agent raises its stop order itself every time it checks open positions. It never lowers one.
 - **Time stop:** sell if a swing trade hasn't worked within **[10]** days. All day trades are closed before the session ends.
 - **VWAP exit (day trades):** sell if the price closes a bar back below VWAP (`get_intraday_vwap` shows `above_vwap: false`).
-- **Proof exit:** at every scan, re-run `proof_of_sentiment` on open swing positions and check `get_stock_news`. Sell when the reason for buying is no longer true (catalyst denied, volume dried up, analysts downgrade, sentiment flips).
+- **Proof exit:** every time it checks open positions, re-run `proof_of_sentiment` on open swing positions and check `get_stock_news`. Sell when the reason for buying is no longer true (catalyst denied, volume dried up, analysts downgrade, sentiment flips).
 
 ### 3.8 Position sizing
 - **Risk-based:** each trade is sized so that hitting the stop loses at most **[1]%** of the wallet on a swing trade or **[0.5]%** on a day trade.
@@ -133,26 +133,19 @@ Run `proof_of_sentiment(ticker, style="swing" | "day")`. It checks:
 - **Settlement:** uses only settled cash, so it never triggers a good-faith violation (selling a stock that was bought with unsettled money).
 - **Wash sale:** if the Owner sold the same stock at a loss in any Robinhood account within 30 days, the agent flags it before proposing a buy, because rebuying within 30 days cancels the tax loss.
 
-### 3.11 Scan schedule
-| When | What | Tools |
-|---|---|---|
-| **Pre-market [8:30 AM ET]** | Health check, market filter, full funnel, day's shortlist | `health_check`, Section 3.3 tools, Section 3.1a funnel |
-| **Every [15] min in session** | Day-trade ideas: unusual activity and fresh catalysts only | `run_predefined_screen` (`day_gainers`, `most_actives`), `screen_market` with `min_change_pct_today=[4]`, `get_latest_market_filings`, then `proof_of_sentiment(style="day")` on new names; `get_intraday_vwap` on open day trades (exit if the price closes back below VWAP) |
-| **Monday after the open** | Core buy of VOO (Section 3.2) | Robinhood quote, preview, order |
-| **Open, midday, [30] min before close** | Manage open trades: raise stops, proof exits, time stops | Robinhood positions and orders, `proof_of_sentiment`, `get_stock_news` |
-| **After the close** | Daily Summary | Robinhood account, `get_fear_greed`, `get_volatility_structure` |
-| **Weekend** | Full funnel with momentum, growth and sector screens; Weekly Report; learning review (Section 4) | Section 3.1a funnel, `get_sector_rotation`, `get_sentiment_history`, `storage_report` |
-| **Skipped** | Market holidays and **[30]** min either side of Fed or CPI announcements | `get_economic_calendar` |
+### 3.11 Timing rules
+- No new trades on market holidays, or within **[30]** minutes of a Fed or CPI announcement (`get_economic_calendar`).
+- All day trades are closed by **[15]** minutes before the market close.
 
 ## 4. Trade Log and Review
 - **Live from day one:** there is no paper-trading or backtest stage. The Owner funds the Agentic Account with a small amount, and every size and limit scales from that wallet.
 - **Trade log:** log every entry with `maverick_portfolio_journal_add_trade` (ticker, bucket, entry price, size, stop, target, proof score, catalyst link) and every exit with `maverick_portfolio_journal_close_trade` (exit price, reason). Read it back with `maverick_portfolio_journal_list_trades` and `maverick_portfolio_journal_review`. Skipped and rejected proposals are logged too, marked as not taken.
 - **Wallet high-water mark:** keep the wallet's highest end-of-day value in memory, so the drawdown limit (Section 3.9) can be checked every day.
 - **Weekly review:** flag REVIEW NEEDED if the win rate falls below **[40]%** (after at least **[10]** closed trades), returns trail the S&P 500 for **[2]** months, or drawdown passes **[−10]%**. A strategy is retired or changed only with Owner approval.
-- **Learning from history (weekly):** pull `get_sentiment_history(kind="proof", days=[90])` and compare each PROVEN or NOT PROVEN reading with what the stock did over the next 5–15 trading days. Report which checks best predicted winners. The agent **suggests** rule changes from this in the Weekly Report; it never applies them without Owner approval.
+- **Learning from history (in every weekly review):** pull `get_sentiment_history(kind="proof", days=[90])` and compare each PROVEN or NOT PROVEN reading with what the stock did over the next 5–15 trading days. Report which checks best predicted winners. The agent **suggests** rule changes from this in the Weekly Report; it never applies them without Owner approval.
 
 ## 5. Failure Handling and Limits
-- **Start of every trading day:** run `health_check`. If `maverick` or `openbb` isn't "mounted", or `sec_user_agent_set` is false, say so in the Daily Summary and skip any step that depends on the missing part.
+- **Start of every task:** run `health_check`. If `maverick` or `openbb` isn't "mounted", or `sec_user_agent_set` is false, say so in the reply and skip any step that depends on the missing part.
 - **Tool errors:** many tools return partial results with `errors`, `feed_errors` or `..._error` fields instead of failing. Treat a check whose data errored as ✗ (failed), never as passed. Retry a failed tool at most once.
 - **Slow or flaky tools:** GDELT allows one request every 5 seconds and often refuses requests anyway, so `get_news_tone` can take over a minute and may return no tone. `sentiment_snapshot` and `proof_of_sentiment` take about 20–30 seconds. Never call them in a loop over the whole market; use them only on the shortlist.
 - Stops trading if price data is missing, delayed or abnormal (including a quote mismatch above **[0.5]%**), or if the Robinhood connection fails. If agentic-trader-mcp is down, it opens no new trades but keeps managing stops on open trades through Robinhood. It never retries orders blindly.
@@ -187,7 +180,7 @@ WALLET AFTER: Cash $[ ] | Invested $[ ] | Open trades [ ]
 PREVIEW:     Passed | Warning: [1 line]
 DECISION:    Reply YES or NO. No reply by [time] = SKIPPED.
 ```
-Day-trade proposals expire after **[10]** minutes. Swing-trade proposals expire at **[the next scan]**.
+Day-trade proposals expire after **[10]** minutes. Swing-trade and Core proposals expire at **[the market close]** of the day they're sent.
 
 ### Trade Closed
 ```
@@ -234,7 +227,7 @@ Storage: [ ] MB of [ ] GB | Strategy OK?: YES | REVIEW NEEDED — [1 line]
 | Anything else in OpenBB | `openbb_openbb_list_commands` → `openbb_openbb_describe_command` → `openbb_openbb_dispatch` |
 | Trading (Robinhood only) | Tradability, quote, preview, place, cancel, positions, orders |
 
-**Rules of thumb:** cheap tools first (screens, quotes), expensive tools (`proof_of_sentiment`, `get_news_tone`, `sentiment_snapshot`) only on the shortlist; one `proof_of_sentiment` per stock per scan; sentiment readings are saved automatically, so there's no need to store them yourself.
+**Rules of thumb:** cheap tools first (screens, quotes), expensive tools (`proof_of_sentiment`, `get_news_tone`, `sentiment_snapshot`) only on the shortlist; one `proof_of_sentiment` per stock per task; sentiment readings are saved automatically, so there's no need to store them yourself.
 
 ## Settings (Owner edits here)
 | Setting | Default |
@@ -249,7 +242,7 @@ Storage: [ ] MB of [ ] GB | Strategy OK?: YES | REVIEW NEEDED — [1 line]
 | Maximum new trades per day | 3 |
 | Minimum stock price / daily dollar volume | $5 / $20M |
 | Quote mismatch that blocks a trade | 0.5% |
-| Core ETF and schedule | VOO, every Monday: Core cash ÷ Mondays left in the month |
+| Core ETF and amount | VOO; Core cash ÷ Core buys left in the month |
 | Day trades: minimum time above VWAP | 15 minutes |
 | Win-rate review starts after | 10 closed trades |
 | Funnel sizes (Screened / Proven / Researched) | 50 / 10 / 3–5 |
