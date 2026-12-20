@@ -1,0 +1,31 @@
+[project]
+name = "agentic-trader-mcp"
+version = "1.0.0"
+description = "One local MCP server of free, read-only market intelligence for the Agentic Trader."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "fastmcp>=4.2,<5",
+    "yfinance>=0.2.54",
+    "httpx>=0.27",
+    "feedparser>=6.0",
+    "pandas>=2.0",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+# FinBERT sentiment scoring, run locally. Large download (PyTorch + model, about 2 GB).
+sentiment = ["transformers>=4.40", "torch>=2.2"]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "respx>=0.21"]
+
+[project.scripts]
+agentic-trader-mcp = "agentic_trader_mcp.server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
